@@ -46,6 +46,9 @@ public static class Updater
         Environment.ProcessPath is { } exe
         && Path.GetExtension(exe).Equals(".exe", StringComparison.OrdinalIgnoreCase)
         && !Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+        // 지난 실행 파일(.old)이나 임시 파일 이름으로 실행 중이면 바꿔 넣을 자리가 겹친다.
+        && !Path.GetFileName(exe).Equals(OldName, StringComparison.OrdinalIgnoreCase)
+        && !Path.GetFileName(exe).Equals(TempName, StringComparison.OrdinalIgnoreCase)
         && !File.Exists(Path.Combine(Path.GetDirectoryName(exe)!, "PhotoBackupPC.dll")); // 개발 빌드는 DLL이 따로 있다
 
     /// <summary>"0.1.10"처럼 점으로 나눈 숫자를 차례로 비교한다. 숫자가 아닌 부분(예: -beta)은 무시한다.</summary>
@@ -165,7 +168,7 @@ public static class Updater
             TryDelete(temp);
             throw new UpdateException(File.Exists(exe)
                 ? "실행 파일을 바꾸지 못했습니다. 다시 시도해 주세요."
-                : $"실행 파일을 바꾸지 못했고 원래대로 되돌리지도 못했습니다. 프로그램 폴더의 {OldName} 이름을 PhotoBackupPC.exe로 바꿔 주세요.", e);
+                : $"실행 파일을 바꾸지 못했고 원래대로 되돌리지도 못했습니다. 프로그램 폴더의 {OldName} 이름을 {Path.GetFileName(exe)}(으)로 바꿔 주세요.", e);
         }
 
         try
@@ -183,7 +186,7 @@ public static class Updater
             TryDelete(temp);
             throw new UpdateException(restored
                 ? "새 버전을 시작하지 못해 원래 버전으로 되돌렸습니다."
-                : $"새 버전을 시작하지 못했고 원래대로 되돌리지도 못했습니다. 프로그램을 끝낸 뒤 프로그램 폴더의 {OldName} 이름을 PhotoBackupPC.exe로 바꿔 주세요.", e);
+                : $"새 버전을 시작하지 못했고 원래대로 되돌리지도 못했습니다. 프로그램을 끝낸 뒤 프로그램 폴더의 {OldName} 이름을 {Path.GetFileName(exe)}(으)로 바꿔 주세요.", e);
         }
     }
 
@@ -261,6 +264,10 @@ public static class Updater
     public static void CleanupAfterStart()
     {
         if (Environment.ProcessPath is not { } exe || Path.GetDirectoryName(exe) is not { } dir)
+            return;
+        // 지난 실행 파일(.old)이나 임시 파일을 직접 실행 중이면 자기 자신이므로 지우지 않는다.
+        var self = Path.GetFileName(exe);
+        if (self.Equals(OldName, StringComparison.OrdinalIgnoreCase) || self.Equals(TempName, StringComparison.OrdinalIgnoreCase))
             return;
         // 이전 프로그램이 완전히 닫히기까지 잠깐 걸릴 수 있어 몇 번 시도한다.
         for (var n = 0; n < 10 && File.Exists(Path.Combine(dir, OldName)); n++)
