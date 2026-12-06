@@ -3,7 +3,7 @@
 윈도우용 사진 백업 수신 프로그램. 휴대폰 앱 코드는 [`../app`](../app)에 있다.
 
 - Windows 10/11 64비트, C# / .NET 10 / WPF
-- 실행 파일 이름: `PhotoBackupPC.exe`
+- 실행 파일 이름: `PhotoBackupPC.exe` (배포 파일은 `PhotoBackupPC-버전.exe`. 이름을 바꿔도 동작하고 업데이트된다)
 
 ## 폴더
 

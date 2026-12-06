@@ -38,12 +38,14 @@ public static class Updater
     }
 
     /// <summary>
-    /// 한 파일짜리 배포판(PhotoBackupPC.exe 하나)으로 실행 중일 때만 스스로 업데이트할 수 있다.
-    /// 개발 중 빌드(여러 DLL)로 실행하면 false.
+    /// 한 파일짜리 배포판으로 실행 중일 때만 스스로 업데이트할 수 있다. 실행 파일 이름은 상관없다
+    /// (릴리스에서 받은 PhotoBackupPC-0.1.1.exe 그대로여도 되고, 업데이트하면 그 이름 그대로 새 버전이 된다).
+    /// 개발 중 빌드(PhotoBackupPC.dll이 따로 있음)나 dotnet 명령으로 실행하면 false.
     /// </summary>
     public static bool CanSelfUpdate =>
         Environment.ProcessPath is { } exe
-        && Path.GetFileName(exe).Equals("PhotoBackupPC.exe", StringComparison.OrdinalIgnoreCase)
+        && Path.GetExtension(exe).Equals(".exe", StringComparison.OrdinalIgnoreCase)
+        && !Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
         && !File.Exists(Path.Combine(Path.GetDirectoryName(exe)!, "PhotoBackupPC.dll")); // 개발 빌드는 DLL이 따로 있다
 
     /// <summary>"0.1.10"처럼 점으로 나눈 숫자를 차례로 비교한다. 숫자가 아닌 부분(예: -beta)은 무시한다.</summary>
