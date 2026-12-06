@@ -211,6 +211,8 @@ PC 프로그램 창의 **저장 위치** 칸에서 **변경**을 눌러 사진�
 
 받은 파일은 GitHub가 알려 주는 파일 지문(SHA-256)과 맞는지 확인한 뒤에 설치합니다.
 
+버전별 새 기능과 수정 사항은 [Releases](https://github.com/SeA9612/home-photo-backup/releases)의 릴리스 노트에 있습니다.
+
 ---
 
 ## 자주 묻는 질문
