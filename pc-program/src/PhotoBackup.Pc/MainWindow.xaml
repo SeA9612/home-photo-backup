@@ -194,6 +194,7 @@
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="UpdateStatusText" Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+                            <StackPanel x:Name="UpdateNotesPanel" Margin="0,8,0,0" Visibility="Collapsed" />
                             <ProgressBar x:Name="UpdateProgress" Height="6" Margin="0,8,0,0" Visibility="Collapsed"
                                          Foreground="{StaticResource AccentBrush}" Background="{StaticResource LineBrush}" BorderThickness="0" />
                             <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,8,0,0"

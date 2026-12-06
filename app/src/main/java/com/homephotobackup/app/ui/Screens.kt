@@ -329,7 +329,7 @@ private fun UpdateCard(s: UiState, vm: AppViewModel) {
                 info.apk == null -> ErrorText("새 버전 ${info.version}이 있지만 앱 파일이 아직 올라오지 않았습니다.")
                 else -> {
                     Text("새 버전 ${info.version}이 있습니다.", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    if (info.notes.isNotBlank()) Muted(info.notes.take(600))
+                    if (info.notes.isNotBlank()) ReleaseNotesView(info.notes)
                 }
             }
             when (install) {

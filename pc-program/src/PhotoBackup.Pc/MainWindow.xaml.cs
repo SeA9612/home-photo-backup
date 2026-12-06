@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         UpdateStatusText.Text = text;
         UpdateStatusText.Foreground = (System.Windows.Media.Brush)FindResource(brush);
         UpdateStatusText.Visibility = Visibility.Visible;
+        UpdateNotesPanel.Visibility = Visibility.Collapsed; // 릴리스 노트는 새 버전을 찾았을 때만 보인다.
     }
 
     async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
@@ -79,8 +80,8 @@ public partial class MainWindow : Window
                 ShowUpdateStatus($"새 버전 {_update.Version}이 있지만 PC 프로그램 파일이 아직 올라오지 않았습니다.", "WarningBrush");
             else
             {
-                var notes = _update.Notes.Length > 400 ? _update.Notes[..400] + "…" : _update.Notes;
-                ShowUpdateStatus($"새 버전 {_update.Version}이 있습니다." + (notes.Length > 0 ? $"\n\n{notes}" : ""), "AccentBrush");
+                ShowUpdateStatus($"새 버전 {_update.Version}이 있습니다.", "AccentBrush");
+                ReleaseNotesView.Fill(UpdateNotesPanel, _update.Notes);
                 UpdateButton.IsEnabled = true;
             }
         }
