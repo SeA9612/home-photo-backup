@@ -63,7 +63,6 @@ public partial class MainWindow : Window
         UpdateStatusText.Text = text;
         UpdateStatusText.Foreground = (System.Windows.Media.Brush)FindResource(brush);
         UpdateStatusText.Visibility = Visibility.Visible;
-        UpdateNotesPanel.Visibility = Visibility.Collapsed; // 릴리스 노트는 새 버전을 찾았을 때만 보인다.
     }
 
     async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
@@ -71,6 +70,9 @@ public partial class MainWindow : Window
         CheckUpdateButton.IsEnabled = false;
         UpdateButton.IsEnabled = false;
         ShowUpdateStatus("최신 정보를 가져오는 중…", "MutedBrush");
+        // 릴리스 노트는 새 버전을 찾았을 때만 채워 보인다(받는 중·실패해도 그대로 둔다).
+        UpdateNotesPanel.Children.Clear();
+        UpdateNotesPanel.Visibility = Visibility.Collapsed;
         try
         {
             _update = await Updater.CheckAsync();
