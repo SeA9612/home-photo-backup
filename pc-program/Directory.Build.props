@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <!-- .NET 버전은 여기 한 곳에서만 바꾼다. -->
+    <DotNetVersion>net10.0</DotNetVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Version>0.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

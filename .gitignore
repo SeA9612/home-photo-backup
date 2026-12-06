@@ -1,0 +1,27 @@
+# 저장소에는 앱과 PC 프로그램이 동작하는 데 필요한 파일만 올린다.
+
+# 설계 메모·디자인 시안·시험용 프로그램(개발 중에만 씀)
+/설계안.md
+/통신규약.md
+/디자인 후보/
+/pc-program/tests/
+
+# 빌드 결과·개발 도구 파일
+bin/
+obj/
+build/
+.gradle/
+.kotlin/
+.idea/
+.vs/
+*.user
+*.iml
+local.properties
+
+# 서명 키(저장소 밖에 따로 보관)
+*.jks
+*.keystore
+keystore.properties
+
+# 배포 파일 만들 때 나오는 폴더
+publish/

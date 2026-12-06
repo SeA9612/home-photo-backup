@@ -1,0 +1,234 @@
+<Window x:Class="PhotoBackup.Pc.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="사진 백업 (PC)"
+        Icon="pack://application:,,,/AppIcon.ico"
+        Width="640" Height="700" MinWidth="460" MinHeight="520"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="{StaticResource AppFont}" FontSize="14"
+        Foreground="{StaticResource TextBrush}"
+        Background="{StaticResource PageBrush}">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,16,24,20">
+
+            <!-- 머리글: 가운데 제목(휴대폰 앱과 같은 배치) -->
+            <Grid Margin="0,0,0,18" Height="48">
+                <Border Width="44" Height="44" CornerRadius="14" Background="White" HorizontalAlignment="Left"
+                        Effect="{StaticResource SoftShadow}">
+                    <TextBlock Style="{StaticResource IconGlyph}" Foreground="{StaticResource AccentBrush}" Text="&#xE7F4;" />
+                </Border>
+                <TextBlock Text="사진 백업 PC" FontSize="21" FontWeight="ExtraBold" Foreground="{StaticResource TextBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+
+            <!-- 상태: 청록 카드 -->
+            <Border CornerRadius="22" Margin="0,0,0,20" Effect="{StaticResource TealShadow}" Background="{StaticResource AccentBrush}">
+                <Grid>
+                    <!-- 비스듬한 옅은 면 장식(배경 그림이라 카드 크기에 영향 없음) -->
+                    <Border CornerRadius="22">
+                        <Border.Background>
+                            <DrawingBrush Stretch="Fill">
+                                <DrawingBrush.Drawing>
+                                    <DrawingGroup>
+                                        <GeometryDrawing Brush="Transparent" Geometry="M0,0 L100,0 100,100 0,100Z" />
+                                        <GeometryDrawing Brush="#1AFFFFFF" Geometry="M42,0 L100,0 100,55Z" />
+                                        <GeometryDrawing Brush="#14FFFFFF" Geometry="M0,0 L30,0 0,75Z" />
+                                        <GeometryDrawing Brush="#0D000000" Geometry="M55,100 L100,35 100,100Z" />
+                                    </DrawingGroup>
+                                </DrawingBrush.Drawing>
+                            </DrawingBrush>
+                        </Border.Background>
+                    </Border>
+                    <Grid Margin="24,22">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <!-- 등록된 기기 수를 흰 원 안에 -->
+                        <Grid Width="96" Height="96" VerticalAlignment="Center">
+                            <Ellipse Stroke="White" StrokeThickness="10" />
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <TextBlock x:Name="HeroDeviceCount" Text="0" FontSize="26" FontWeight="ExtraBold" Foreground="White"
+                                           HorizontalAlignment="Center" />
+                                <TextBlock Text="등록 기기" FontSize="11" Foreground="#D9FFFFFF" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel Grid.Column="1" Margin="22,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="상태" FontSize="16" FontWeight="ExtraBold" Foreground="White" />
+                            <TextBlock x:Name="StatusText" Foreground="White" Margin="0,6,0,0"
+                                       Text="실행 중 · 휴대폰의 연결을 기다리고 있습니다." TextWrapping="Wrap" />
+                            <TextBlock x:Name="LastReceivedText" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Foreground="#D9FFFFFF" FontSize="12" Visibility="Collapsed" />
+                            <TextBlock x:Name="PcNameText" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="#D9FFFFFF" FontSize="13" />
+                            <TextBlock x:Name="AddressText" Margin="0,3,0,0" TextWrapping="Wrap" Foreground="#D9FFFFFF" FontSize="13" />
+                            <TextBlock Margin="0,6,0,0" FontSize="11" Foreground="#C0FFFFFF" TextWrapping="Wrap"
+                                       Text="휴대폰에서 PC를 자동으로 찾지 못하면 위 주소를 앱에 직접 입력하세요." />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- 저장 위치 -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <Border Style="{StaticResource IconTile}" Background="{StaticResource OrangeBrush}">
+                            <TextBlock Style="{StaticResource IconGlyph}" Text="&#xE8B7;" />
+                        </Border>
+                        <TextBlock Style="{StaticResource CardTitle}" Text="저장 위치" />
+                    </StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="SaveLocationBox" IsReadOnly="True" VerticalContentAlignment="Center" />
+                        <Button x:Name="OpenLocationButton" Grid.Column="1" Margin="10,0,0,0"
+                                Content="폴더 열기" ToolTip="저장 위치를 탐색기로 엽니다" Click="OpenLocationButton_Click" />
+                        <Button x:Name="ChangeLocationButton" Grid.Column="2" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}"
+                                Content="변경" Click="ChangeLocationButton_Click" />
+                    </Grid>
+                    <TextBlock x:Name="SaveLocationWarning" Margin="0,10,0,0" Foreground="{StaticResource WarningBrush}"
+                               TextWrapping="Wrap" Text="저장 위치를 지정해야 백업할 수 있습니다." />
+                    <TextBlock Style="{StaticResource Muted}" Margin="0,8,0,0" FontSize="12"
+                               Text="백업 파일은 저장 위치 › 기기 이름 › 연도 › 월 폴더에 저장됩니다." />
+                </StackPanel>
+            </Border>
+
+            <!-- 등록된 기기 -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,14">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource IconTile}" Background="{StaticResource BlueBrush}">
+                                <TextBlock Style="{StaticResource IconGlyph}" Text="&#xE8EA;" />
+                            </Border>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="등록된 기기" />
+                        </StackPanel>
+                        <Button x:Name="AddDeviceButton" HorizontalAlignment="Right" Content="+ 기기 추가"
+                                Style="{StaticResource PrimaryButton}" Click="AddDeviceButton_Click" />
+                    </Grid>
+
+                    <!-- PIN 표시 -->
+                    <Border x:Name="PinPanel" Visibility="Collapsed" Margin="0,0,0,14" Padding="18"
+                            Background="{StaticResource AccentSoftBrush}" CornerRadius="16">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock HorizontalAlignment="Center" Text="휴대폰 앱에 아래 숫자를 입력하세요" />
+                            <TextBlock x:Name="PinText" HorizontalAlignment="Center" Margin="0,8"
+                                       FontSize="42" FontWeight="ExtraBold"
+                                       Foreground="{StaticResource AccentBrush}" Text="000 000" />
+                            <TextBlock x:Name="PinInfoText" HorizontalAlignment="Center" Style="{StaticResource Muted}" />
+                            <Button x:Name="CancelPinButton" HorizontalAlignment="Center" Margin="0,12,0,0" Background="White"
+                                    Content="취소" Click="CancelPinButton_Click" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock x:Name="PairMessage" Margin="0,0,0,10" TextWrapping="Wrap" Visibility="Collapsed" />
+
+                    <TextBlock x:Name="NoDevicesText" Style="{StaticResource Muted}"
+                               Text="등록된 기기가 없습니다. '기기 추가'를 눌러 휴대폰을 등록하세요." />
+                    <ItemsControl x:Name="DeviceList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="#F6F7FB" CornerRadius="16" Padding="12" Margin="0,0,0,10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Style="{StaticResource IconTile}" Background="{StaticResource SkyBrush}" Width="40" Height="40">
+                                            <TextBlock Style="{StaticResource IconGlyph}" Text="&#xE8EA;" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,3,0,0">
+                                                <Run Text="등록일 " /><Run Text="{Binding RegisteredText, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="이름 변경" Tag="{Binding Id}" Padding="12,6" MinWidth="0" Background="White"
+                                                    Click="RenameDeviceButton_Click" />
+                                            <Button Content="등록 해제" Tag="{Binding Id}" Padding="12,6" MinWidth="0" Margin="12,0,0,0"
+                                                    Style="{StaticResource DangerButton}" Click="RemoveDeviceButton_Click" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0" FontSize="12"
+                               Text="이름을 바꾸면 지금 저장 위치의 기기 폴더 이름도 바뀝니다. 등록을 해제해도 PC에 백업된 파일과 기록은 그대로 남습니다." />
+                </StackPanel>
+            </Border>
+
+            <!-- 설정 -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <Border Style="{StaticResource IconTile}" Background="{StaticResource PinkBrush}">
+                            <TextBlock Style="{StaticResource IconGlyph}" Text="&#xE713;" />
+                        </Border>
+                        <TextBlock Style="{StaticResource CardTitle}" Text="설정" />
+                    </StackPanel>
+                    <CheckBox x:Name="AutoStartCheck" Content="윈도우 시작 시 자동 실행 (트레이에서 대기)"
+                              Click="AutoStartCheck_Click" />
+                    <TextBlock Style="{StaticResource Muted}" Margin="0,8,0,0" FontSize="12"
+                               Text="창을 닫아도 트레이에서 계속 실행됩니다. 끝내려면 트레이 아이콘을 오른쪽 클릭해 '종료'를 누르세요." />
+
+                    <!-- 프로그램 업데이트: 누를 때만 GitHub에 접속한다 -->
+                    <Border Background="#F6F7FB" CornerRadius="16" Padding="14" Margin="0,14,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock FontWeight="Bold" Text="프로그램 업데이트" />
+                                    <TextBlock x:Name="CurrentVersionText" Style="{StaticResource Muted}" FontSize="12" Margin="0,3,0,0" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button x:Name="CheckUpdateButton" Content="최신 정보 가져오기" Background="White"
+                                            Click="CheckUpdateButton_Click" />
+                                    <Button x:Name="UpdateButton" Content="업데이트" Margin="8,0,0,0" IsEnabled="False"
+                                            Style="{StaticResource PrimaryButton}" Click="UpdateButton_Click" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock x:Name="UpdateStatusText" Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+                            <ProgressBar x:Name="UpdateProgress" Height="6" Margin="0,8,0,0" Visibility="Collapsed"
+                                         Foreground="{StaticResource AccentBrush}" Background="{StaticResource LineBrush}" BorderThickness="0" />
+                            <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,8,0,0"
+                                       Text="업데이트해도 백업 파일, 저장 위치, 등록된 기기는 그대로 남습니다. 업데이트하는 동안 프로그램이 잠시 꺼졌다 다시 켜집니다." />
+                        </StackPanel>
+                    </Border>
+
+                    <Expander x:Name="AdvancedExpander" Header="고급" Margin="0,14,0,0" IsExpanded="False"
+                              Foreground="{StaticResource TextBrush}" Expanded="AdvancedExpander_Expanded">
+                        <StackPanel Margin="0,10,0,0">
+                            <TextBlock FontWeight="Bold" Text="저장 위치 기록 지우기" />
+                            <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,10" FontSize="12"
+                                       Text="고장 나거나 버린 드라이브처럼 더 이상 쓰지 않는 저장 위치의 백업 기록만 지웁니다. 파일은 지우지 않습니다. 기록을 지운 뒤 전체 백업은, 다른 저장 위치에 없는 파일을 지금 저장 위치에 다시 백업합니다. PC에서 지운 파일의 기록은 그대로 유지됩니다." />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="RecordedLocationBox">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Button x:Name="ForgetLocationButton" Grid.Column="1" Margin="10,0,0,0"
+                                        Style="{StaticResource DangerButton}" Content="기록 지우기" Click="ForgetLocationButton_Click" />
+                            </Grid>
+                            <TextBlock x:Name="ForgetMessage" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="VersionText" Style="{StaticResource Muted}" FontSize="12" HorizontalAlignment="Center" />
+        </StackPanel>
+    </ScrollViewer>
+</Window>

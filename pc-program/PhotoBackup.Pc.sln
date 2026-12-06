@@ -1,0 +1,34 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{43298866-C14E-4307-B4DF-6A88A8B10916}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PhotoBackup.Core", "src\PhotoBackup.Core\PhotoBackup.Core.csproj", "{9ADD2D3C-5272-49E3-8FB6-F2164E61F4E2}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PhotoBackup.Pc", "src\PhotoBackup.Pc\PhotoBackup.Pc.csproj", "{4BEEECEA-5D97-4321-83FA-AD734B19B0E2}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{9ADD2D3C-5272-49E3-8FB6-F2164E61F4E2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9ADD2D3C-5272-49E3-8FB6-F2164E61F4E2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9ADD2D3C-5272-49E3-8FB6-F2164E61F4E2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9ADD2D3C-5272-49E3-8FB6-F2164E61F4E2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4BEEECEA-5D97-4321-83FA-AD734B19B0E2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4BEEECEA-5D97-4321-83FA-AD734B19B0E2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4BEEECEA-5D97-4321-83FA-AD734B19B0E2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4BEEECEA-5D97-4321-83FA-AD734B19B0E2}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{9ADD2D3C-5272-49E3-8FB6-F2164E61F4E2} = {43298866-C14E-4307-B4DF-6A88A8B10916}
+		{4BEEECEA-5D97-4321-83FA-AD734B19B0E2} = {43298866-C14E-4307-B4DF-6A88A8B10916}
+	EndGlobalSection
+EndGlobal

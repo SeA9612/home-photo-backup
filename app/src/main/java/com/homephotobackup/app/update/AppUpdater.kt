@@ -1,0 +1,256 @@
+package com.homephotobackup.app.update
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import com.homephotobackup.app.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import javax.net.ssl.HttpsURLConnection
+import kotlin.coroutines.coroutineContext
+
+/** GitHub 릴리스의 첨부 파일 하나. sha256은 GitHub가 알려 주는 파일 지문(없을 수도 있음). */
+data class ReleaseAsset(val name: String, val url: String, val size: Long, val sha256: String?)
+
+/** 최신 릴리스. apk가 null이면 이 릴리스에 앱 파일이 없다. */
+data class ReleaseInfo(val version: String, val notes: String, val apk: ReleaseAsset?) {
+    val isNewer: Boolean get() = AppUpdater.isNewer(version, BuildConfig.VERSION_NAME)
+}
+
+/** 업데이트 설치 진행 상태. */
+sealed interface InstallState {
+    data object Idle : InstallState
+    data class Downloading(val received: Long, val total: Long) : InstallState
+    /** 휴대폰의 설치 확인 창을 기다리는 중. */
+    data object Confirming : InstallState
+    data class Failed(val message: String) : InstallState
+}
+
+/**
+ * 앱 업데이트. 설계안 6항.
+ * - "최신 정보 가져오기"를 누를 때만 GitHub에 접속한다(자동 확인 없음).
+ * - 받은 APK는 앱 전용 임시 폴더(cache/update)에만 두고, 설치는 안드로이드 설치 창(PackageInstaller)이 맡는다.
+ * - 사진·동영상이나 PC의 백업 파일은 건드리지 않는다. 지우는 것은 이 임시 폴더의 받다 만/설치가 끝난 APK뿐이다.
+ */
+object AppUpdater {
+    /** 앱과 PC 프로그램을 함께 배포하는 공개 저장소. */
+    const val REPO = "SeA9612/home-photo-backup"
+    private const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
+    private const val TIMEOUT_MS = 20_000
+
+    private val _state = MutableStateFlow<InstallState>(InstallState.Idle)
+    val state: StateFlow<InstallState> = _state.asStateFlow()
+
+    /** GitHub에서 최신 릴리스 정보를 가져온다. */
+    suspend fun latest(): Result<ReleaseInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = URL(LATEST_URL).openConnection() as HttpsURLConnection
+            try {
+                c.connectTimeout = TIMEOUT_MS
+                c.readTimeout = TIMEOUT_MS
+                c.setRequestProperty("Accept", "application/vnd.github+json")
+                c.setRequestProperty("User-Agent", "PhotoBackup-App")
+                when (c.responseCode) {
+                    HttpURLConnection.HTTP_OK -> Unit
+                    HttpURLConnection.HTTP_NOT_FOUND -> throw IOException("아직 배포된 버전이 없습니다.")
+                    403, 429 -> throw IOException("GitHub 요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요.")
+                    else -> throw IOException("GitHub 응답 오류 (${c.responseCode})")
+                }
+                val json = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                val assets = json.optJSONArray("assets")
+                var apk: ReleaseAsset? = null
+                if (assets != null) for (i in 0 until assets.length()) {
+                    val a = assets.getJSONObject(i)
+                    val name = a.getString("name")
+                    if (name.endsWith(".apk", ignoreCase = true)) {
+                        apk = ReleaseAsset(
+                            name = name,
+                            url = a.getString("browser_download_url"),
+                            size = a.optLong("size", -1),
+                            sha256 = a.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"),
+                        )
+                        break
+                    }
+                }
+                ReleaseInfo(
+                    version = json.getString("tag_name").removePrefix("v"),
+                    notes = json.optString("body").trim(),
+                    apk = apk,
+                )
+            } finally {
+                c.disconnect()
+            }
+        }.recoverCatching { e ->
+            throw if (e is IOException && e.message?.any { it in '가'..'힣' } == true) e
+            else IOException("최신 정보를 가져오지 못했습니다. 인터넷 연결을 확인해 주세요.", e)
+        }
+    }
+
+    /** "0.1.10"처럼 점으로 나눈 숫자를 차례로 비교한다. 숫자가 아닌 부분(예: -beta)은 무시한다. */
+    fun isNewer(remote: String, local: String): Boolean {
+        fun parts(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        val a = parts(remote)
+        val b = parts(local)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }
+            val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
+
+    /** 이 앱이 다른 앱(APK)을 설치해도 되는지. 안 되면 설정 화면에서 허용해야 한다. */
+    fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    private fun updateDir(context: Context) = File(context.cacheDir, "update")
+
+    /** 받다 만 APK나 이미 설치한 APK(앱 전용 임시 폴더)를 지운다. */
+    fun cleanup(context: Context) {
+        updateDir(context).listFiles()?.forEach { it.delete() }
+    }
+
+    /** APK를 받아 지문을 확인하고 설치 창을 띄운다. */
+    suspend fun downloadAndInstall(context: Context, asset: ReleaseAsset) {
+        if (_state.value is InstallState.Downloading) return
+        _state.value = InstallState.Downloading(0, asset.size)
+        try {
+            val file = withContext(Dispatchers.IO) { download(context, asset) }
+            withContext(Dispatchers.IO) { install(context, file) }
+            _state.value = InstallState.Confirming
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            _state.value = InstallState.Idle
+            cleanup(context)
+            throw e
+        } catch (e: Exception) {
+            cleanup(context)
+            _state.value = InstallState.Failed(
+                (e as? IOException)?.message?.takeIf { m -> m.any { it in '가'..'힣' } }
+                    ?: "업데이트 파일을 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요."
+            )
+        }
+    }
+
+    private suspend fun download(context: Context, asset: ReleaseAsset): File {
+        val dir = updateDir(context)
+        dir.mkdirs()
+        cleanup(context)
+        val target = File(dir, "update.apk")
+        val c = URL(asset.url).openConnection() as HttpsURLConnection
+        try {
+            c.connectTimeout = TIMEOUT_MS
+            c.readTimeout = TIMEOUT_MS
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", "PhotoBackup-App")
+            if (c.responseCode != HttpURLConnection.HTTP_OK) throw IOException("다운로드 오류 (${c.responseCode})")
+            val total = c.contentLengthLong.takeIf { it > 0 } ?: asset.size
+            val digest = MessageDigest.getInstance("SHA-256")
+            var received = 0L
+            var lastReport = 0L
+            c.inputStream.use { input ->
+                target.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        digest.update(buf, 0, n)
+                        received += n
+                        if (received - lastReport > 256 * 1024) {
+                            lastReport = received
+                            _state.value = InstallState.Downloading(received, total)
+                        }
+                    }
+                }
+            }
+            if (asset.size > 0 && received != asset.size) throw IOException("받은 파일 크기가 맞지 않습니다. 다시 시도해 주세요.")
+            val hex = digest.digest().joinToString("") { "%02x".format(it) }
+            if (asset.sha256 != null && !hex.equals(asset.sha256, ignoreCase = true)) {
+                throw IOException("받은 파일이 GitHub의 파일과 다릅니다(지문 불일치). 다시 시도해 주세요.")
+            }
+            return target
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun install(context: Context, file: File) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(file.length())
+        }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            session.openWrite("update.apk", 0, file.length()).use { out ->
+                file.inputStream().use { it.copyTo(out) }
+                session.fsync(out)
+            }
+            val intent = Intent(context, UpdateReceiver::class.java)
+            val pending = PendingIntent.getBroadcast(
+                context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+            session.commit(pending.intentSender)
+        }
+    }
+
+    internal fun onInstallResult(context: Context, status: Int, message: String?) {
+        when (status) {
+            PackageInstaller.STATUS_SUCCESS -> {
+                cleanup(context)
+                _state.value = InstallState.Idle
+            }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                cleanup(context)
+                _state.value = InstallState.Failed("설치를 취소했습니다.")
+            }
+            PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
+                fail(context, "지금 설치된 앱과 서명이 달라 업데이트할 수 없습니다. 앱을 지우고 새로 설치해야 합니다. (PC의 백업 파일은 그대로 남습니다)")
+            PackageInstaller.STATUS_FAILURE_STORAGE -> fail(context, "휴대폰 저장 공간이 부족해 설치하지 못했습니다.")
+            else -> fail(context, "설치하지 못했습니다." + (message?.let { " ($it)" } ?: ""))
+        }
+    }
+
+    internal fun fail(context: Context, message: String) {
+        cleanup(context)
+        _state.value = InstallState.Failed(message)
+    }
+
+    fun dismiss() {
+        if (_state.value is InstallState.Failed) _state.value = InstallState.Idle
+    }
+}
+
+/** 설치 결과를 받는다. 확인이 필요하면 휴대폰의 설치 확인 창을 띄운다. */
+class UpdateReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            val confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+            if (confirm == null) {
+                AppUpdater.fail(context, "설치 확인 창을 열지 못했습니다.")
+                return
+            }
+            confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                context.startActivity(confirm)
+            } catch (e: Exception) {
+                AppUpdater.fail(context, "설치 확인 창을 열지 못했습니다. 앱 화면을 연 채로 다시 시도해 주세요.")
+            }
+            return
+        }
+        AppUpdater.onInstallResult(context, status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
+    }
+}

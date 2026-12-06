@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(DotNetVersion)-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- 트레이 아이콘(NotifyIcon)만 쓴다. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>PhotoBackupPC</AssemblyName>
+    <RootNamespace>PhotoBackup.Pc</RootNamespace>
+    <!-- 프로그램 아이콘: 청록 원 + 흰 구름 업로드(앱 아이콘과 같음). 트레이 아이콘도 이 파일에서 가져온다. -->
+    <ApplicationIcon>AppIcon.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF와 이름이 겹치므로 Windows Forms는 필요한 곳에서만 Forms. 으로 쓴다. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 앱과 같은 글꼴: 나눔스퀘어라운드(SIL OFL). 프로그램 안에 넣어 PC에 설치하지 않아도 쓴다. -->
+    <Resource Include="Fonts\*.ttf" />
+    <Resource Include="AppIcon.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoBackup.Core\PhotoBackup.Core.csproj" />
+  </ItemGroup>
+
+</Project>
