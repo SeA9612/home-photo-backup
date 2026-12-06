@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.homephotobackup.app.ui.AppScreen
 import com.homephotobackup.app.ui.AppTheme
 import com.homephotobackup.app.ui.AppViewModel
+import com.homephotobackup.app.update.AppUpdater
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -20,5 +21,11 @@ class MainActivity : ComponentActivity() {
                 AppScreen(vm)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 업데이트 뒤 앱을 열었으면 '업데이트 완료 · 열기' 알림은 필요 없다.
+        AppUpdater.onAppOpened(this)
     }
 }

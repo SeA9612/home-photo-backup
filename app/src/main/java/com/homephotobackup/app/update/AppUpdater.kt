@@ -183,6 +183,7 @@ object AppUpdater {
         val id = sessionId
         sessionId = -1
         pendingConfirm = null
+        prefs(context).edit().remove(KEY_SESSION).apply()
         if (id >= 0) runCatching { context.packageManager.packageInstaller.abandonSession(id) }
     }
 
@@ -238,6 +239,8 @@ object AppUpdater {
         }
         val id = installer.createSession(params)
         sessionId = id
+        // 앱이 닫혔다 다시 켜져도 이 세션의 결과인지 알아볼 수 있게 남겨 둔다.
+        prefs(context).edit().putInt(KEY_SESSION, id).apply()
         installer.openSession(id).use { session ->
             session.openWrite("update.apk", 0, file.length()).use { out ->
                 file.inputStream().use { it.copyTo(out) }
@@ -250,7 +253,7 @@ object AppUpdater {
             // 결과 방송이 먼저 와서 덮어쓰지 않도록 commit 전에 '확인 대기'로 바꾼다.
             _state.value = InstallState.Confirming
             // 설치가 끝나면 이 앱은 닫힌다. 새 버전이 시작될 때 '열기' 알림을 띄우도록 표시해 둔다.
-            prefs(context).edit().putBoolean(KEY_SELF_UPDATE, true).apply()
+            prefs(context).edit().putLong(KEY_SELF_UPDATE, System.currentTimeMillis()).apply()
             session.commit(pending.intentSender)
         }
     }
@@ -264,7 +267,7 @@ object AppUpdater {
                 _state.value = InstallState.Idle
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
-                prefs(context).edit().remove(KEY_SELF_UPDATE).apply()
+                prefs(context).edit().remove(KEY_SELF_UPDATE).remove(KEY_SESSION).apply()
                 cleanup(context)
                 _state.value = InstallState.Failed("설치를 취소했습니다.")
             }
@@ -280,13 +283,16 @@ object AppUpdater {
     }
 
     internal fun fail(context: Context, message: String) {
-        prefs(context).edit().remove(KEY_SELF_UPDATE).apply()
+        prefs(context).edit().remove(KEY_SELF_UPDATE).remove(KEY_SESSION).apply()
         cleanup(context)
         _state.value = InstallState.Failed(message)
     }
 
     private const val PREFS = "app_update"
-    private const val KEY_SELF_UPDATE = "self_update_pending"
+    /** 이 앱의 '업데이트'로 설치를 맡긴 시각. 오래되면(설치를 끝내지 않고 둔 경우) 무시한다. */
+    private const val KEY_SELF_UPDATE = "self_update_at"
+    private const val KEY_SESSION = "session_id"
+    private const val SELF_UPDATE_VALID_MS = 30 * 60 * 1000L
     private const val CHANNEL_UPDATE = "app_update"
     private const val NOTIFY_UPDATED = 3001
 
@@ -296,6 +302,22 @@ object AppUpdater {
     fun canNotify(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             && NotificationManagerCompat.from(context).areNotificationsEnabled()
+            // '앱 업데이트' 알림 종류만 꺼 둔 경우도 알림이 보이지 않는다.
+            && context.getSystemService(NotificationManager::class.java)
+                .getNotificationChannel(CHANNEL_UPDATE)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    /** 이 설치 결과가 지금 진행 중인 세션의 것인지(버린 이전 세션의 결과는 무시한다). */
+    internal fun isCurrentSession(context: Context, id: Int): Boolean =
+        id >= 0 && id == prefs(context).getInt(KEY_SESSION, -1)
+
+    /**
+     * 앱 화면이 열릴 때 부른다. '업데이트 완료' 알림을 지우고, 설치가 진행 중이 아니면 남은 표시도 지운다
+     * (알림보다 앱을 먼저 연 경우 뒤늦게 알림이 뜨지 않게).
+     */
+    fun onAppOpened(context: Context) {
+        NotificationManagerCompat.from(context).cancel(NOTIFY_UPDATED)
+        if (_state.value == InstallState.Idle) prefs(context).edit().remove(KEY_SELF_UPDATE).remove(KEY_SESSION).apply()
+    }
 
     /**
      * 새 버전으로 바뀐 직후(안드로이드가 알려 줌) 부른다. 이 앱의 '업데이트'로 설치했으면 '열기' 버튼이 있는 알림을 띄운다.
@@ -303,8 +325,9 @@ object AppUpdater {
      */
     internal fun onPackageReplaced(context: Context) {
         val p = prefs(context)
-        if (!p.getBoolean(KEY_SELF_UPDATE, false)) return
-        p.edit().remove(KEY_SELF_UPDATE).apply()
+        val at = p.getLong(KEY_SELF_UPDATE, 0L)
+        p.edit().remove(KEY_SELF_UPDATE).remove(KEY_SESSION).apply()
+        if (at == 0L || System.currentTimeMillis() - at !in 0..SELF_UPDATE_VALID_MS) return
         cleanup(context)
         if (!canNotify(context)) return
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -331,11 +354,6 @@ object AppUpdater {
         }
     }
 
-    /** 앱을 열면 '업데이트 완료' 알림은 필요 없으니 지운다. */
-    fun clearUpdatedNotice(context: Context) {
-        NotificationManagerCompat.from(context).cancel(NOTIFY_UPDATED)
-    }
-
     fun dismiss() {
         if (_state.value is InstallState.Failed) _state.value = InstallState.Idle
     }
@@ -344,6 +362,9 @@ object AppUpdater {
 /** 설치 결과를 받는다. 확인이 필요하면 휴대폰의 설치 확인 창을 띄운다. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // 다시 시도하며 버린 이전 세션의 결과는 무시한다(지금 받는 파일이나 상태를 건드리지 않게).
+        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        if (!AppUpdater.isCurrentSession(context, id)) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
