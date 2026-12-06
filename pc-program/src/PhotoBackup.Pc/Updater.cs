@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace PhotoBackup.Pc;
 
-/// <summary>GitHub 릴리스의 PC 프로그램 파일. Sha256은 GitHub가 알려 주는 파일 지문(없을 수도 있음).</summary>
+/// <summary>GitHub 릴리스의 PC 프로그램 파일. Sha256은 GitHub가 알려 주는 파일 지문(없으면 업데이트하지 않는다).</summary>
 public sealed record UpdateAsset(string Name, string Url, long Size, string? Sha256);
 
 /// <summary>최신 릴리스. Exe가 null이면 이 릴리스에 PC 프로그램 파일이 없다.</summary>
@@ -120,6 +120,8 @@ public static class Updater
     {
         if (!CanSelfUpdate || Environment.ProcessPath is not { } exe)
             throw new UpdateException("개발용으로 실행 중이라 자동 업데이트할 수 없습니다. GitHub에서 새 파일을 받아 바꿔 주세요.");
+        if (asset.Sha256 is null)
+            throw new UpdateException("GitHub에서 파일 지문을 받지 못해 안전하게 업데이트할 수 없습니다. 잠시 뒤 다시 시도하거나, GitHub에서 새 파일을 받아 바꿔 주세요.");
         var dir = Path.GetDirectoryName(exe)!;
         var temp = Path.Combine(dir, TempName);
         var old = Path.Combine(dir, OldName);
@@ -131,8 +133,10 @@ public static class Updater
         catch (Exception e) when (e is not UpdateException)
         {
             TryDelete(temp);
-            if (e is OperationCanceledException)
+            if (e is OperationCanceledException && ct.IsCancellationRequested)
                 throw;
+            if (e is OperationCanceledException)
+                throw new UpdateException("다운로드가 멈췄습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.", e);
             if (e is UnauthorizedAccessException)
                 throw new UpdateException($"프로그램 폴더({dir})에 쓸 수 없어 업데이트하지 못했습니다. 쓸 수 있는 폴더로 옮기거나, GitHub에서 새 파일을 받아 바꿔 주세요.", e);
             throw new UpdateException("업데이트 파일을 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.", e);
@@ -157,7 +161,9 @@ public static class Updater
         {
             TryMove(old, exe);
             TryDelete(temp);
-            throw new UpdateException("실행 파일을 바꾸지 못했습니다. 다시 시도해 주세요.", e);
+            throw new UpdateException(File.Exists(exe)
+                ? "실행 파일을 바꾸지 못했습니다. 다시 시도해 주세요."
+                : $"실행 파일을 바꾸지 못했고 원래대로 되돌리지도 못했습니다. 프로그램 폴더의 {OldName} 이름을 PhotoBackupPC.exe로 바꿔 주세요.", e);
         }
 
         try
@@ -171,16 +177,26 @@ public static class Updater
         {
             // 새 프로그램을 켜지 못했으면 원래대로 돌려놓는다.
             TryMove(exe, temp);
-            TryMove(old, exe);
+            var restored = TryMove(old, exe);
             TryDelete(temp);
-            throw new UpdateException("새 버전을 시작하지 못해 원래 버전으로 되돌렸습니다.", e);
+            throw new UpdateException(restored
+                ? "새 버전을 시작하지 못해 원래 버전으로 되돌렸습니다."
+                : $"새 버전을 시작하지 못했고 원래대로 되돌리지도 못했습니다. 프로그램을 끝낸 뒤 프로그램 폴더의 {OldName} 이름을 PhotoBackupPC.exe로 바꿔 주세요.", e);
         }
     }
 
     static async Task DownloadAsync(UpdateAsset asset, string target, IProgress<(long, long)> progress, CancellationToken ct)
     {
-        TryDelete(target);
-        using var response = await Http.GetAsync(asset.Url, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!TryDelete(target))
+            throw new UpdateException($"지난번에 받다 만 파일({TempName})을 지울 수 없습니다. 다른 프로그램이 쓰고 있는지 확인해 주세요.");
+        HttpResponseMessage response;
+        using (var connect = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            // 서버가 응답하지 않으면 30초 뒤 끊는다(받기 시작한 뒤에는 아래의 '멈춤' 시간을 쓴다).
+            connect.CancelAfter(TimeSpan.FromSeconds(30));
+            response = await Http.GetAsync(asset.Url, HttpCompletionOption.ResponseHeadersRead, connect.Token);
+        }
+        using var _ = response;
         if (!response.IsSuccessStatusCode)
             throw new UpdateException($"다운로드 오류 ({(int)response.StatusCode})");
         var total = response.Content.Headers.ContentLength ?? asset.Size;
@@ -213,36 +229,83 @@ public static class Updater
         if (asset.Size > 0 && received != asset.Size)
             throw new UpdateException("받은 파일 크기가 맞지 않습니다. 다시 시도해 주세요.");
         var hex = Convert.ToHexString(sha.GetHashAndReset());
-        if (asset.Sha256 is not null && !hex.Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
+        if (!hex.Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
             throw new UpdateException("받은 파일이 GitHub의 파일과 다릅니다(지문 불일치). 다시 시도해 주세요.");
     }
 
     /// <summary>
-    /// 업데이트 뒤 새 프로그램이 시작할 때 부른다: 이전 프로그램이 끝나기를 기다리고, 지난 실행 파일(.old)과 받다 만 임시 파일을 지운다.
+    /// 업데이트로 새로 켜졌으면(--wait-for 번호) 이전 프로그램이 끝나기를 기다린다. 단일 실행 확인(Mutex) 전에 부른다.
+    /// 업데이트로 켜졌으면 true.
     /// </summary>
-    public static void AfterStart(string[] args)
+    public static bool WaitForPrevious(string[] args)
     {
         var i = Array.FindIndex(args, a => a.Equals(WaitForArgument, StringComparison.OrdinalIgnoreCase));
-        if (i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out var pid))
+        if (i < 0 || i + 1 >= args.Length || !int.TryParse(args[i + 1], out var pid))
+            return false;
+        try
         {
-            try
-            {
-                using var previous = Process.GetProcessById(pid);
-                previous.WaitForExit(TimeSpan.FromSeconds(30));
-            }
-            catch (ArgumentException) { } // 이미 끝났다.
-            catch (InvalidOperationException) { }
+            using var previous = Process.GetProcessById(pid);
+            previous.WaitForExit(TimeSpan.FromSeconds(30));
         }
-        if (Environment.ProcessPath is { } exe && Path.GetDirectoryName(exe) is { } dir)
+        catch (ArgumentException) { } // 이미 끝났다.
+        catch (InvalidOperationException) { }
+        return true;
+    }
+
+    /// <summary>
+    /// 프로그램이 정상으로 시작한 뒤 부른다: 지난 실행 파일(.old)과 받다 만 임시 파일을 지운다.
+    /// (새 버전이 시작에 실패하면 되돌릴 수 있도록 .old는 시작이 끝난 뒤에야 지운다.)
+    /// </summary>
+    public static void CleanupAfterStart()
+    {
+        if (Environment.ProcessPath is not { } exe || Path.GetDirectoryName(exe) is not { } dir)
+            return;
+        // 이전 프로그램이 완전히 닫히기까지 잠깐 걸릴 수 있어 몇 번 시도한다.
+        for (var n = 0; n < 10 && File.Exists(Path.Combine(dir, OldName)); n++)
         {
-            // 이전 프로그램이 완전히 닫히기까지 잠깐 걸릴 수 있어 몇 번 시도한다.
-            for (var n = 0; n < 10 && File.Exists(Path.Combine(dir, OldName)); n++)
-            {
-                if (TryDelete(Path.Combine(dir, OldName)))
-                    break;
-                Thread.Sleep(300);
-            }
-            TryDelete(Path.Combine(dir, TempName));
+            if (TryDelete(Path.Combine(dir, OldName)))
+                break;
+            Thread.Sleep(300);
+        }
+        TryDelete(Path.Combine(dir, TempName));
+    }
+
+    /// <summary>
+    /// 업데이트로 켜진 새 버전이 시작하지 못했을 때 부른다: 이전 실행 파일(.old)을 원래 이름으로 되돌리고 다시 켠다.
+    /// 되돌려 켰으면 true(호출한 쪽은 바로 끝내야 한다).
+    /// </summary>
+    public static bool RollBackFailedUpdate()
+    {
+        if (!CanSelfUpdate || Environment.ProcessPath is not { } exe || Path.GetDirectoryName(exe) is not { } dir)
+            return false;
+        var old = Path.Combine(dir, OldName);
+        var temp = Path.Combine(dir, TempName);
+        if (!File.Exists(old) || !TryDelete(temp))
+            return false;
+        try
+        {
+            File.Move(exe, temp); // 실행 중인 새 버전은 임시 이름으로 비켜 둔다(이전 버전이 켜지며 지운다).
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+        if (!TryMove(old, exe))
+        {
+            TryMove(temp, exe);
+            return false;
+        }
+        try
+        {
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = dir };
+            psi.ArgumentList.Add(WaitForArgument);
+            psi.ArgumentList.Add(Environment.ProcessId.ToString());
+            Process.Start(psi)?.Dispose();
+            return true;
+        }
+        catch (Exception)
+        {
+            return false; // 파일은 이전 버전으로 되돌려 두었으니 다음에 직접 켜면 이전 버전이 실행된다.
         }
     }
 
@@ -260,7 +323,7 @@ public static class Updater
         }
     }
 
-    static void TryMove(string from, string to)
+    static bool TryMove(string from, string to)
     {
         try
         {
@@ -268,6 +331,7 @@ public static class Updater
                 File.Move(from, to);
         }
         catch (Exception) { }
+        return File.Exists(to) && !File.Exists(from);
     }
 }
 

@@ -38,6 +38,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 ```
 
 결과: `build\outputs\apk\release\PhotoBackupApp-release.apk`
+(서명 키 파일이 없으면 `PhotoBackupApp-release-unsigned.apk`가 만들어지는데, 이 파일은 설치되지 않으니 배포하지 않는다.)
 
 - 서명 키는 저장소에 올리지 않는다. `%USERPROFILE%\.photobackup-signing\keystore.properties`(storeFile, storePassword, keyAlias, keyPassword)가 있으면 그 키로 서명한다.
 - 이미 배포한 앱 위에 업데이트하려면 **같은 키**로 서명해야 한다. 키를 잃어버리면 앱을 지우고 새로 설치해야 하므로 따로 백업해 둔다.

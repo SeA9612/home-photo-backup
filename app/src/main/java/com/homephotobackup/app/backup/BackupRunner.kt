@@ -403,7 +403,7 @@ class BackupRunner(private val context: Context, private val pairing: Pairing) {
     }
 
     /**
-     * 백업 전체를 멈출 오류: 등록 해제(401), 저장 위치 문제(503), PC 용량 부족(507), 인증서 불일치, 연결 끊김.
+     * 백업 전체를 멈출 오류: 등록 해제(401), 통신 버전 불일치(426), 저장 위치 문제(503), PC 용량 부족(507), 인증서 불일치, 연결 끊김.
      * 그 밖의 서버 오류(손상, 형식 오류, 파일 사용 중 등)는 그 파일만 실패로 적고 다음 파일로 넘어간다.
      */
     private fun outcomeFor(e: ApiError): Outcome = when {
@@ -412,7 +412,8 @@ class BackupRunner(private val context: Context, private val pairing: Pairing) {
     }
 
     private val rehashCodes = setOf("hash_mismatch", "incomplete")
-    private val stopStatuses = setOf(401, 503, 507)
+    /** 426: 앱과 PC 프로그램의 통신 버전이 달라 어느 쪽이든 업데이트해야 한다. */
+    private val stopStatuses = setOf(401, 426, 503, 507)
 
     private companion object {
         /** 계산한 해시를 PC에 알려 두는 단위. */

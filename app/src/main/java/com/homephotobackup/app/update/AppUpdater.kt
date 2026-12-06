@@ -53,6 +53,11 @@ object AppUpdater {
     private val _state = MutableStateFlow<InstallState>(InstallState.Idle)
     val state: StateFlow<InstallState> = _state.asStateFlow()
 
+    /** 진행 중인 설치 세션 번호(없으면 -1). 다시 시도할 때 이전 세션을 버린다. */
+    @Volatile private var sessionId = -1
+    /** 휴대폰의 설치 확인 창을 여는 Intent. 앱이 뒤에 있어 창이 뜨지 못했을 때 화면에서 다시 연다. */
+    @Volatile private var pendingConfirm: Intent? = null
+
     /** GitHub에서 최신 릴리스 정보를 가져온다. */
     suspend fun latest(): Result<ReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
@@ -124,22 +129,53 @@ object AppUpdater {
     /** APK를 받아 지문을 확인하고 설치 창을 띄운다. */
     suspend fun downloadAndInstall(context: Context, asset: ReleaseAsset) {
         if (_state.value is InstallState.Downloading) return
+        abandonSession(context)
         _state.value = InstallState.Downloading(0, asset.size)
-        try {
-            val file = withContext(Dispatchers.IO) { download(context, asset) }
-            withContext(Dispatchers.IO) { install(context, file) }
-            _state.value = InstallState.Confirming
+        val file = try {
+            withContext(Dispatchers.IO) { download(context, asset) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             _state.value = InstallState.Idle
             cleanup(context)
             throw e
         } catch (e: Exception) {
-            cleanup(context)
-            _state.value = InstallState.Failed(
+            fail(
+                context,
                 (e as? IOException)?.message?.takeIf { m -> m.any { it in '가'..'힣' } }
-                    ?: "업데이트 파일을 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요."
+                    ?: "업데이트 파일을 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.",
             )
+            return
         }
+        try {
+            withContext(Dispatchers.IO) { install(context, file) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            abandonSession(context)
+            fail(context, "설치를 준비하지 못했습니다. 휴대폰 저장 공간을 확인하고 다시 시도해 주세요.")
+        }
+    }
+
+    /** 설치 확인 창이 뜨지 않았거나 닫혔을 때 화면에서 다시 연다. */
+    fun reopenConfirm(context: Context): Boolean {
+        val confirm = pendingConfirm ?: return false
+        return try {
+            context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    internal fun onConfirmNeeded(confirm: Intent) {
+        pendingConfirm = confirm
+    }
+
+    /** 끝나지 않은 이전 설치 세션을 버린다(같은 앱을 두 번 설치하려 하지 않게). */
+    private fun abandonSession(context: Context) {
+        val id = sessionId
+        sessionId = -1
+        pendingConfirm = null
+        if (id >= 0) runCatching { context.packageManager.packageInstaller.abandonSession(id) }
     }
 
     private suspend fun download(context: Context, asset: ReleaseAsset): File {
@@ -193,6 +229,7 @@ object AppUpdater {
             setSize(file.length())
         }
         val id = installer.createSession(params)
+        sessionId = id
         installer.openSession(id).use { session ->
             session.openWrite("update.apk", 0, file.length()).use { out ->
                 file.inputStream().use { it.copyTo(out) }
@@ -202,11 +239,15 @@ object AppUpdater {
             val pending = PendingIntent.getBroadcast(
                 context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
             )
+            // 결과 방송이 먼저 와서 덮어쓰지 않도록 commit 전에 '확인 대기'로 바꾼다.
+            _state.value = InstallState.Confirming
             session.commit(pending.intentSender)
         }
     }
 
     internal fun onInstallResult(context: Context, status: Int, message: String?) {
+        sessionId = -1
+        pendingConfirm = null
         when (status) {
             PackageInstaller.STATUS_SUCCESS -> {
                 cleanup(context)
@@ -216,8 +257,12 @@ object AppUpdater {
                 cleanup(context)
                 _state.value = InstallState.Failed("설치를 취소했습니다.")
             }
-            PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
+            PackageInstaller.STATUS_FAILURE_CONFLICT ->
                 fail(context, "지금 설치된 앱과 서명이 달라 업데이트할 수 없습니다. 앱을 지우고 새로 설치해야 합니다. (PC의 백업 파일은 그대로 남습니다)")
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
+                fail(context, "이 휴대폰에서 쓸 수 없는 버전이라 설치하지 못했습니다.")
+            PackageInstaller.STATUS_FAILURE_INVALID ->
+                fail(context, "받은 설치 파일이 올바르지 않습니다. 다시 시도해 주세요.")
             PackageInstaller.STATUS_FAILURE_STORAGE -> fail(context, "휴대폰 저장 공간이 부족해 설치하지 못했습니다.")
             else -> fail(context, "설치하지 못했습니다." + (message?.let { " ($it)" } ?: ""))
         }
@@ -243,12 +288,10 @@ class UpdateReceiver : BroadcastReceiver() {
                 AppUpdater.fail(context, "설치 확인 창을 열지 못했습니다.")
                 return
             }
+            // 앱이 뒤에 있으면 안드로이드가 창 열기를 말없이 막을 수 있어, 화면에서 다시 열 수 있게 보관한다.
+            AppUpdater.onConfirmNeeded(confirm)
             confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                context.startActivity(confirm)
-            } catch (e: Exception) {
-                AppUpdater.fail(context, "설치 확인 창을 열지 못했습니다. 앱 화면을 연 채로 다시 시도해 주세요.")
-            }
+            runCatching { context.startActivity(confirm) }
             return
         }
         AppUpdater.onInstallResult(context, status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))

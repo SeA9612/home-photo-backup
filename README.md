@@ -54,6 +54,7 @@
 
 1. 버전을 올립니다: `app/build.gradle.kts`의 `appVersion`, `pc-program/Directory.Build.props`의 `Version` (둘을 같은 값으로).
 2. 앱 배포 파일: `app` 폴더에서 `.\gradlew.bat assembleRelease` → `app/build/outputs/apk/release/PhotoBackupApp-release.apk`
+   - 서명 키 파일이 없으면 `-unsigned.apk`가 나오며 이 파일은 설치되지 않습니다.
    - 서명 키는 저장소에 올리지 않고 `%USERPROFILE%\.photobackup-signing`에 따로 둡니다. **키를 잃어버리면 기존 앱 위에 업데이트할 수 없으니 따로 백업해 두세요.**
 3. PC 배포 파일: `pc-program` 폴더에서 한 파일짜리 실행 파일을 만듭니다(아래 명령, [pc-program/README.md](pc-program/README.md) 참고).
 4. GitHub에 `v버전` 태그로 릴리스를 만들고 두 파일을 `PhotoBackup-버전.apk`, `PhotoBackupPC-버전.exe` 이름으로 올립니다.

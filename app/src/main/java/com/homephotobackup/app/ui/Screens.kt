@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.homephotobackup.app.update.AppUpdater
 import com.homephotobackup.app.update.InstallState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.platform.LocalContext
@@ -339,7 +340,11 @@ private fun UpdateCard(s: UiState, vm: AppViewModel) {
                     )
                     Muted("받는 중… ${install.received / (1024 * 1024)} / ${install.total / (1024 * 1024)} MB")
                 }
-                InstallState.Confirming -> Muted("휴대폰의 설치 확인 창에서 '업데이트'를 눌러 주세요. 설치가 끝나면 앱이 다시 시작됩니다.")
+                InstallState.Confirming -> {
+                    Muted("휴대폰의 설치 확인 창에서 '업데이트'를 눌러 주세요. 설치가 끝나면 앱이 다시 시작됩니다.")
+                    // 앱이 뒤에 있는 동안 확인 창이 막혔거나, 창을 닫고 돌아왔을 때 다시 연다.
+                    OutlinedButton(onClick = { AppUpdater.reopenConfirm(context) }) { Text("설치 확인 창 다시 열기") }
+                }
                 is InstallState.Failed -> ErrorText(install.message)
                 InstallState.Idle -> Unit
             }

@@ -29,8 +29,8 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        // 업데이트로 새로 켜졌으면 이전 프로그램이 끝나기를 기다리고 지난 실행 파일을 지운다.
-        Updater.AfterStart(e.Args);
+        // 업데이트로 새로 켜졌으면 이전 프로그램이 끝나기를 기다린다(이전 프로그램이 단일 실행 표시를 쥐고 있다).
+        var afterUpdate = Updater.WaitForPrevious(e.Args);
 
         _singleInstance = new Mutex(true, @"Local\PhotoBackup.Pc.SingleInstance", out _ownsMutex);
         if (!_ownsMutex)
@@ -70,6 +70,17 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            // 업데이트한 새 버전이 시작하지 못하면 이전 버전으로 되돌려 다시 켠다.
+            // (되돌린 이전 버전은 이 프로그램이 끝나기를 기다렸다 시작하므로, 안내를 먼저 보이고 되돌린 뒤 바로 끝낸다.)
+            if (afterUpdate)
+            {
+                MessageBox.Show($"새 버전을 시작하지 못해 이전 버전으로 되돌립니다.\n\n{ex.Message}", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (Updater.RollBackFailedUpdate())
+                {
+                    Shutdown(1);
+                    return;
+                }
+            }
             var message = AppServices.IsPortInUse(ex)
                 ? $"통신 포트({DiscoveryResponder.DefaultPort}, {BackupServer.DefaultPort})를 다른 프로그램이 사용 중이라 시작할 수 없습니다."
                 : $"프로그램을 시작하지 못했습니다.\n\n{ex.Message}";
@@ -77,6 +88,9 @@ public partial class App : Application
             Shutdown(1);
             return;
         }
+
+        // 정상으로 시작했으니 업데이트 뒤 남은 지난 실행 파일과 받다 만 임시 파일을 지운다.
+        Updater.CleanupAfterStart();
 
         // 처음 실행하면 '윈도우 시작 시 자동 실행'을 켠다(설정에서 끌 수 있음). 켜 둔 경우 실행 파일 위치를 최신으로 맞춘다.
         if (AutoStart.Available)
