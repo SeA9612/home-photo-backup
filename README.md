@@ -7,6 +7,8 @@
 |---|---|
 | [`app`](app) | 휴대폰 앱 (Android 13 이상) |
 | [`pc-program`](pc-program) | PC 프로그램 (Windows 10/11, 64비트) |
+| [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | 릴리스 노트 (맨 위에 최신 버전) |
+| [`release.ps1`](release.ps1) | 새 버전 배포 스크립트 |
 
 - [프로그램 소개](#프로그램-소개)
 - [주요 기능](#주요-기능)
@@ -211,7 +213,7 @@ PC 프로그램 창의 **저장 위치** 칸에서 **변경**을 눌러 사진�
 
 받은 파일은 GitHub가 알려 주는 파일 지문(SHA-256)과 맞는지 확인한 뒤에 설치합니다.
 
-버전별 새 기능과 수정 사항은 [Releases](https://github.com/SeA9612/home-photo-backup/releases)의 릴리스 노트에 있습니다.
+버전별 새 기능과 수정 사항은 [RELEASE_NOTES.md](RELEASE_NOTES.md)(맨 위에 최신 버전)와 [Releases](https://github.com/SeA9612/home-photo-backup/releases)에 있습니다.
 
 ---
 
@@ -261,13 +263,29 @@ PC 프로그램 창의 **저장 위치** 칸에서 **변경**을 눌러 사진�
 
 ### 새 버전 배포 순서
 
-1. 버전을 올립니다: `app/build.gradle.kts`의 `appVersion`, `pc-program/Directory.Build.props`의 `Version` (둘을 같은 값으로).
-2. 앱 배포 파일: `app` 폴더에서 `.\gradlew.bat assembleRelease` → `app/build/outputs/apk/release/PhotoBackupApp-release.apk`
-   - 서명 키 파일이 없으면 `-unsigned.apk`가 나오며 이 파일은 설치되지 않습니다.
-   - 서명 키는 저장소에 올리지 않고 `%USERPROFILE%\.photobackup-signing`에 따로 둡니다. **키를 잃어버리면 기존 앱 위에 업데이트할 수 없으니 따로 백업해 두세요.**
-3. PC 배포 파일: `pc-program` 폴더에서 한 파일짜리 실행 파일을 만듭니다([pc-program/README.md](pc-program/README.md) 참고).
-4. GitHub에 `v버전` 태그로 릴리스를 만들고 두 파일을 `PhotoBackup-버전.apk`, `PhotoBackupPC-버전.exe` 이름으로 올립니다.
-   앱과 PC 프로그램은 최신 릴리스에서 이 이름으로 파일을 찾습니다.
+저장소 최상위의 `release.ps1`이 아래를 한 번에 합니다.
+버전 올리기(앱·PC 프로그램 같은 값) → 휴대폰 앱·PC 프로그램 빌드 → [RELEASE_NOTES.md](RELEASE_NOTES.md)의 **최신 버전**을 새 버전으로 바꾸고 버전별 기록에 추가 → 커밋·푸시 → GitHub 릴리스(`v버전` 태그, `PhotoBackup-버전.apk`·`PhotoBackupPC-버전.exe` 첨부).
+
+1. 이번 버전의 릴리스 노트를 파일로 씁니다(저장소 밖 아무 곳). 제목 없이 본문만, 항목 제목은 `### `로 씁니다.
+   - 한쪽만 바뀌었으면 다른 쪽은 "바뀐 기능이 없습니다. … 버전 번호를 맞추기 위한 버전 패치입니다."로 적습니다.
+   - 시험하려고 만든 버전이면 "**테스트를 위한 버전 패치**"라고 적습니다.
+2. 미리 보기로 빌드와 노트를 확인합니다(파일은 원래대로 되돌립니다).
+
+   ```powershell
+   .\release.ps1 -Version 0.1.5 -NotesFile ..\notes-0.1.5.md -DryRun
+   ```
+
+3. 배포합니다.
+
+   ```powershell
+   .\release.ps1 -Version 0.1.5 -NotesFile ..\notes-0.1.5.md
+   ```
+
+필요한 것: git, [GitHub CLI](https://cli.github.com)(`gh auth login`), .NET 10 SDK, Android Studio, 앱 서명 키.
+
+- 서명 키는 저장소에 올리지 않고 `%USERPROFILE%\.photobackup-signing`에 따로 둡니다(`keystore.properties`: storeFile, storePassword, keyAlias, keyPassword). **키를 잃어버리면 기존 앱 위에 업데이트할 수 없으니 따로 백업해 두세요.** 키가 없으면 스크립트가 멈춥니다.
+- 앱과 PC 프로그램은 최신 릴리스에서 `PhotoBackup-*.apk`, `PhotoBackupPC-*.exe` 이름으로 파일을 찾습니다.
+- 직접 하나씩 빌드하는 방법은 [app/README.md](app/README.md), [pc-program/README.md](pc-program/README.md)에 있습니다.
 
 ## 사용한 것
 
