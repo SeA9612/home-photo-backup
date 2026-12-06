@@ -341,7 +341,10 @@ private fun UpdateCard(s: UiState, vm: AppViewModel) {
                     Muted("받는 중… ${install.received / (1024 * 1024)} / ${install.total / (1024 * 1024)} MB")
                 }
                 InstallState.Confirming -> {
-                    Muted("휴대폰의 설치 확인 창에서 '업데이트'를 눌러 주세요. 설치가 끝나면 앱이 다시 시작됩니다.")
+                    Muted(
+                        "휴대폰의 설치 확인 창에서 '업데이트'를 눌러 주세요. 설치가 끝나면 앱이 닫히고 " +
+                            if (AppUpdater.canNotify(context)) "알림에 '열기' 버튼이 나옵니다." else "홈 화면으로 돌아갑니다. 사진 백업 앱을 다시 열어 주세요."
+                    )
                     // 앱이 뒤에 있는 동안 확인 창이 막혔거나, 창을 닫고 돌아왔을 때 다시 연다.
                     OutlinedButton(onClick = { AppUpdater.reopenConfirm(context) }) { Text("설치 확인 창 다시 열기") }
                 }

@@ -47,6 +47,15 @@
             android:name=".update.UpdateReceiver"
             android:exported="false" />
 
+        <!-- 업데이트 설치가 끝난 뒤 새 버전에서 '열기' 알림을 띄운다. -->
+        <receiver
+            android:name=".update.UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".backup.BackupService"
             android:exported="false"

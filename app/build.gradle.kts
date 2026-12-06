@@ -7,7 +7,7 @@ plugins {
 }
 
 /** 앱 버전. 올릴 때 여기만 바꾼다(versionCode는 자동: 0.1.2 → 102). PC 프로그램의 Directory.Build.props와 같은 값으로 맞춘다. */
-val appVersion = "0.1.3"
+val appVersion = "0.1.4"
 
 /**
  * 배포용 서명 키. 저장소에 올리지 않고 이 컴퓨터의 사용자 폴더(~/.photobackup-signing)에 따로 둔다.

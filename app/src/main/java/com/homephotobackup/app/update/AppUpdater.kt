@@ -1,10 +1,18 @@
 package com.homephotobackup.app.update
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.homephotobackup.app.MainActivity
 import com.homephotobackup.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -241,6 +249,8 @@ object AppUpdater {
             )
             // 결과 방송이 먼저 와서 덮어쓰지 않도록 commit 전에 '확인 대기'로 바꾼다.
             _state.value = InstallState.Confirming
+            // 설치가 끝나면 이 앱은 닫힌다. 새 버전이 시작될 때 '열기' 알림을 띄우도록 표시해 둔다.
+            prefs(context).edit().putBoolean(KEY_SELF_UPDATE, true).apply()
             session.commit(pending.intentSender)
         }
     }
@@ -254,6 +264,7 @@ object AppUpdater {
                 _state.value = InstallState.Idle
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                prefs(context).edit().remove(KEY_SELF_UPDATE).apply()
                 cleanup(context)
                 _state.value = InstallState.Failed("설치를 취소했습니다.")
             }
@@ -269,8 +280,60 @@ object AppUpdater {
     }
 
     internal fun fail(context: Context, message: String) {
+        prefs(context).edit().remove(KEY_SELF_UPDATE).apply()
         cleanup(context)
         _state.value = InstallState.Failed(message)
+    }
+
+    private const val PREFS = "app_update"
+    private const val KEY_SELF_UPDATE = "self_update_pending"
+    private const val CHANNEL_UPDATE = "app_update"
+    private const val NOTIFY_UPDATED = 3001
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** 알림으로 '열기'를 보여 줄 수 있는지(알림 권한). 없으면 설치 뒤 앱을 직접 열어야 한다. */
+    fun canNotify(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            && NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    /**
+     * 새 버전으로 바뀐 직후(안드로이드가 알려 줌) 부른다. 이 앱의 '업데이트'로 설치했으면 '열기' 버튼이 있는 알림을 띄운다.
+     * (설치하면 앱이 닫히고, 안드로이드는 뒤에서 앱 화면을 바로 열지 못하게 하므로 알림으로 연다.)
+     */
+    internal fun onPackageReplaced(context: Context) {
+        val p = prefs(context)
+        if (!p.getBoolean(KEY_SELF_UPDATE, false)) return
+        p.edit().remove(KEY_SELF_UPDATE).apply()
+        cleanup(context)
+        if (!canNotify(context)) return
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_UPDATE, "앱 업데이트", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "앱 업데이트가 끝나면 앱을 여는 버튼을 보여 줍니다."
+            }
+        )
+        val open = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_UPDATE)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("업데이트 완료")
+            .setContentText("버전 ${BuildConfig.VERSION_NAME}(으)로 업데이트했습니다.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .addAction(0, "열기", open)
+            .build()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            runCatching { NotificationManagerCompat.from(context).notify(NOTIFY_UPDATED, notification) }
+        }
+    }
+
+    /** 앱을 열면 '업데이트 완료' 알림은 필요 없으니 지운다. */
+    fun clearUpdatedNotice(context: Context) {
+        NotificationManagerCompat.from(context).cancel(NOTIFY_UPDATED)
     }
 
     fun dismiss() {
@@ -295,5 +358,12 @@ class UpdateReceiver : BroadcastReceiver() {
             return
         }
         AppUpdater.onInstallResult(context, status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
+    }
+}
+
+/** 새 버전 설치가 끝나면 안드로이드가 새 버전의 이 앱에 알려 준다(MY_PACKAGE_REPLACED). */
+class UpdatedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) AppUpdater.onPackageReplaced(context)
     }
 }

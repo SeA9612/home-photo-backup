@@ -137,6 +137,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { AppUpdater.state.collect { installState = it } }
         // 지난번에 받아 둔 업데이트 파일(설치가 끝났거나 받다 만 것)을 지운다. 앱 전용 임시 폴더만 정리한다.
         if (AppUpdater.state.value == InstallState.Idle) AppUpdater.cleanup(app)
+        AppUpdater.clearUpdatedNotice(app)
         if (state.screen == ScreenKind.Connect) search() else checkStatus()
     }
 
