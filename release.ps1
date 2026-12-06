@@ -87,20 +87,45 @@ function Set-Section([string]$Text, [string]$Start, [string]$End, [string]$NewIn
     return $Text.Substring(0, $i + $Start.Length) + "`n" + $NewInner + "`n" + $Text.Substring($j)
 }
 
+# 코드 블록(```) 밖의 마크다운 제목 줄에 함수를 적용한다.
+function Get-HeadingLines([string]$Text) {
+    $inFence = $false
+    $result = @()
+    $lines = $Text -split "`n"
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*```') { $inFence = -not $inFence; continue }
+        if (-not $inFence -and $lines[$i] -match '^(#{1,6}) ') { $result += $i }
+    }
+    return ,$result
+}
+
 $originals = @{}
 $committed = $false
+$pushed = $false
+$released = $false
+$failed = $false
 $outDir = Join-Path ([IO.Path]::GetTempPath()) "photobackup-release-$Version"
+$apkAsset = $null; $exeAsset = $null; $releaseNotes = $null; $commit = $null
+
+# 노트 파일 경로는 저장소로 옮겨 가기 전에(부른 곳 기준으로) 확정한다.
+if (Test-Path -LiteralPath $NotesFile) { $NotesFile = (Resolve-Path -LiteralPath $NotesFile).Path }
+Push-Location $Root
 
 try {
-    Set-Location $Root
-
     # ---------- 1. 확인 ----------
     Write-Step "1/7 확인"
-    if ($Version -notmatch '^\d+\.\d+\.\d+$') { Stop-Release "버전은 0.1.5 같은 형식이어야 합니다: $Version" }
-    if (-not (Test-Path $NotesFile)) { Stop-Release "릴리스 노트 파일이 없습니다: $NotesFile" }
-    $notesBody = (Read-Text (Resolve-Path $NotesFile)).Trim()
+    if ($Version -notmatch '^(\d+)\.(\d+)\.(\d+)$') { Stop-Release "버전은 0.1.5 같은 형식이어야 합니다: $Version" }
+    # 앱의 versionCode는 a*10000 + b*100 + c 라서 둘째·셋째 자리는 99까지만 쓸 수 있다.
+    if ([int]$Matches[2] -gt 99 -or [int]$Matches[3] -gt 99) { Stop-Release "버전의 둘째·셋째 숫자는 99 이하여야 합니다: $Version" }
+    if (-not (Test-Path -LiteralPath $NotesFile)) { Stop-Release "릴리스 노트 파일이 없습니다: $NotesFile" }
+    # 메모장 등에서 쓴 줄 끝(CRLF)을 LF로 맞춘다.
+    $notesBody = ((Read-Text $NotesFile) -replace "`r`n?", "`n").Trim()
     if ($notesBody.Length -eq 0) { Stop-Release "릴리스 노트 파일이 비어 있습니다." }
-    if ($notesBody -match '(?m)^#{1,2} ') { Stop-Release "릴리스 노트의 항목 제목은 '### '로 써 주세요(제목 '#', '##'은 스크립트가 붙입니다)." }
+    if ($notesBody.Contains([string][char]0xFFFD)) { Stop-Release "릴리스 노트 파일을 UTF-8로 읽지 못했습니다(글자 깨짐). UTF-8로 저장해 주세요." }
+    $noteLines = $notesBody -split "`n"
+    foreach ($i in (Get-HeadingLines $notesBody)) {
+        if ($noteLines[$i] -match '^#{1,2} ') { Stop-Release "릴리스 노트의 항목 제목은 '### '로 써 주세요(제목 '#', '##'은 스크립트가 붙입니다): $($noteLines[$i])" }
+    }
 
     foreach ($tool in 'git', 'gh', 'dotnet') {
         if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { Stop-Release "$tool 명령을 찾지 못했습니다." }
@@ -109,13 +134,13 @@ try {
 
     $gradle = Read-Text $GradleFile
     $props = Read-Text $PropsFile
-    $notesDoc = Read-Text $NotesDoc
+    $notesText = Read-Text $NotesDoc
     $appVersion = (Get-Match $gradle 'val appVersion = "([^"]+)"' 'app/build.gradle.kts의 appVersion').Groups[1].Value
     $pcVersion = (Get-Match $props '<Version>([^<]+)</Version>' 'Directory.Build.props의 Version').Groups[1].Value
     if ($appVersion -ne $pcVersion) { Stop-Release "앱($appVersion)과 PC 프로그램($pcVersion)의 버전이 다릅니다. 먼저 맞춰 주세요." }
     if ([version]$Version -le [version]$appVersion) { Stop-Release "새 버전($Version)이 지금 버전($appVersion)보다 커야 합니다." }
     foreach ($marker in $LatestStart, $LatestEnd, $HistoryStart) {
-        if (-not $notesDoc.Contains($marker)) { Stop-Release "RELEASE_NOTES.md에 '$marker' 표시가 없습니다." }
+        if (-not $notesText.Contains($marker)) { Stop-Release "RELEASE_NOTES.md에 '$marker' 표시가 없습니다." }
     }
 
     $branch = (git rev-parse --abbrev-ref HEAD).Trim()
@@ -138,7 +163,7 @@ try {
     Write-Step "2/7 버전 올리기"
     $originals[$GradleFile] = $gradle
     $originals[$PropsFile] = $props
-    $originals[$NotesDoc] = $notesDoc
+    $originals[$NotesDoc] = $notesText
     Write-Text $GradleFile ($gradle.Replace("val appVersion = `"$appVersion`"", "val appVersion = `"$Version`""))
     Write-Text $PropsFile ($props.Replace("<Version>$appVersion</Version>", "<Version>$Version</Version>"))
 
@@ -149,12 +174,22 @@ try {
         if (-not (Test-Path $jbr)) { Stop-Release "JAVA_HOME이 없고 Android Studio JDK($jbr)도 찾지 못했습니다." }
         $env:JAVA_HOME = $jbr
     }
-    $buildStart = Get-Date
+    # 지난 빌드 결과를 지워, 같은 버전을 다시 만들 때도(미리 보기 뒤 등) 새로 만들게 한다.
+    $apkDir = Split-Path $ApkOut
+    foreach ($old in $ApkOut, (Join-Path $apkDir 'PhotoBackupApp-release-unsigned.apk'), (Join-Path $apkDir 'output-metadata.json')) {
+        if (Test-Path $old) { Remove-Item -Force $old }
+    }
     Push-Location (Join-Path $Root 'app')
     try { Invoke-Checked "휴대폰 앱 빌드" { .\gradlew.bat assembleRelease -q } }
     finally { Pop-Location }
-    if (-not (Test-Path $ApkOut) -or (Get-Item $ApkOut).LastWriteTime -lt $buildStart) {
-        Stop-Release "서명된 APK가 만들어지지 않았습니다($ApkOut). 서명 키 설정을 확인해 주세요."
+    if (-not (Test-Path $ApkOut)) {
+        if (Test-Path (Join-Path $apkDir 'PhotoBackupApp-release-unsigned.apk')) { Stop-Release "서명되지 않은 APK만 만들어졌습니다. 서명 키 설정($SigningProps)을 확인해 주세요." }
+        Stop-Release "APK가 만들어지지 않았습니다($ApkOut)."
+    }
+    $meta = Join-Path $apkDir 'output-metadata.json'
+    if (Test-Path $meta) {
+        $apkVersion = ((Read-Text $meta) | ConvertFrom-Json).elements[0].versionName
+        if ($apkVersion -ne $Version) { Stop-Release "만든 APK의 버전($apkVersion)이 $Version 과(와) 다릅니다." }
     }
 
     # ---------- 4. PC 프로그램 빌드 ----------
@@ -182,9 +217,10 @@ try {
     Write-Step "5/7 RELEASE_NOTES.md 갱신 (최신 버전 교체, 버전별 기록 추가)"
     $date = Get-Date -Format 'yyyy-MM-dd'
     $latest = "## 최신 버전: $Version ($date)`n`n$notesBody`n`n[이 버전 받기](https://github.com/$Repo/releases/tag/v$Version)"
-    # 버전별 기록에서는 항목 제목을 한 단계 낮춘다(### → ####).
-    $historyBody = [regex]::Replace($notesBody, '(?m)^(#{1,5}) ', { param($m) '#' + $m.Groups[1].Value + ' ' })
-    $doc = Set-Section $notesDoc $LatestStart $LatestEnd $latest
+    # 버전별 기록에서는 항목 제목을 한 단계 낮춘다(### → ####). 코드 블록 안의 줄은 그대로 둔다.
+    foreach ($i in (Get-HeadingLines $notesBody)) { $noteLines[$i] = '#' + $noteLines[$i] }
+    $historyBody = $noteLines -join "`n"
+    $doc = Set-Section $notesText $LatestStart $LatestEnd $latest
     $h = $doc.IndexOf($HistoryStart) + $HistoryStart.Length
     $doc = $doc.Substring(0, $h) + "`n`n### $Version ($date)`n`n$historyBody" + $doc.Substring($h)
     Write-Text $NotesDoc $doc
@@ -203,41 +239,51 @@ try {
 
     # ---------- 6. 커밋·푸시 ----------
     Write-Step "6/7 커밋·푸시"
-    Invoke-Checked "git add" { git add -- $GradleFile $PropsFile $NotesDoc }
     $message = "$Version 배포`n`n버전 번호 올림(앱·PC 프로그램), RELEASE_NOTES.md의 최신 버전을 $Version 으로 바꾸고 기록 추가."
     if ($CommitTrailer) { $message += "`n`n$CommitTrailer" }
     $msgFile = Join-Path $outDir 'commit-message.txt'
     Write-Text $msgFile $message
-    Invoke-Checked "git commit" { git commit -q -F $msgFile }
+    # 세 파일만 바로 커밋한다(스테이징을 따로 하지 않아, 실패해도 인덱스에 남지 않는다).
+    Invoke-Checked "git commit" { git commit -q -F $msgFile -- $GradleFile $PropsFile $NotesDoc }
     $committed = $true
+    $commit = (git rev-parse HEAD).Trim()
     Invoke-Checked "git push" { git push -q origin main }
+    $pushed = $true
 
     # ---------- 7. GitHub 릴리스 ----------
     Write-Step "7/7 GitHub 릴리스 v$Version 만들기"
     Invoke-Checked "GitHub 릴리스 만들기" {
-        gh release create "v$Version" $apkAsset $exeAsset --repo $Repo --target main --title $Version --notes-file $releaseNotes --latest
+        gh release create "v$Version" $apkAsset $exeAsset --repo $Repo --target $commit --title $Version --notes-file $releaseNotes --latest
     }
+    $released = $true
     Invoke-Checked "태그 받기" { git fetch -q --tags origin }
 
-    # 올라간 파일이 만든 파일과 같은지(GitHub가 알려 주는 지문) 확인한다.
+    # 올라간 파일이 만든 파일과 같은지(GitHub가 알려 주는 지문), 최신 릴리스로 표시됐는지 확인한다.
+    $problems = @()
     $assets = gh api "repos/$Repo/releases/tags/v$Version" --jq '.assets[] | [.name, .digest] | @tsv'
     foreach ($file in $apkAsset, $exeAsset) {
         $name = Split-Path $file -Leaf
         $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
-        if (-not ($assets | Where-Object { $_ -eq "$name`tsha256:$hash" })) {
-            Write-Host "경고: $name 의 GitHub 지문이 만든 파일과 다르거나 아직 없습니다. 릴리스 페이지에서 확인해 주세요." -ForegroundColor Yellow
-        }
+        if (-not ($assets | Where-Object { $_ -eq "$name`tsha256:$hash" })) { $problems += "$name 의 GitHub 지문이 만든 파일과 다르거나 없습니다." }
     }
+    $latestTag = gh api "repos/$Repo/releases/latest" --jq '.tag_name'
+    if ($latestTag -ne "v$Version") { $problems += "GitHub의 최신 릴리스가 v$Version 이 아니라 $latestTag 입니다." }
+    if ($problems.Count -gt 0) { Stop-Release ("릴리스는 만들었지만 확인에 실패했습니다. 릴리스 페이지에서 확인해 주세요:`n" + ($problems -join "`n")) }
 
     Write-Step "배포 완료: https://github.com/$Repo/releases/tag/v$Version"
 }
 catch {
     Write-Host ""
     Write-Host $_.Exception.Message -ForegroundColor Red
-    if ($committed) {
-        Write-Host "커밋은 이미 만들었으므로 되돌리지 않았습니다. 남은 단계(푸시, GitHub 릴리스)를 확인해 직접 마무리해 주세요." -ForegroundColor Yellow
+    $failed = $true
+    if ($committed -and -not $released) {
+        # 커밋한 뒤에 멈췄으면 되돌리지 않고, 남은 단계를 그대로 실행할 수 있게 알려 준다.
+        Write-Host ""
+        Write-Host "커밋($commit)은 이미 만들었으므로 되돌리지 않았습니다. 남은 단계를 저장소 폴더에서 실행해 주세요:" -ForegroundColor Yellow
+        if (-not $pushed) { Write-Host "  git push origin main" }
+        Write-Host "  gh release create v$Version `"$apkAsset`" `"$exeAsset`" --repo $Repo --target $commit --title $Version --notes-file `"$releaseNotes`" --latest"
+        Write-Host "(올리다 끊겨 초안(Draft) 릴리스가 남았다면 GitHub 릴리스 페이지에서 먼저 지워 주세요.)"
     }
-    $script:failed = $true
 }
 finally {
     # 미리 보기였거나, 커밋 전에 실패했으면 바꾼 파일을 원래대로 돌려놓는다.
@@ -245,5 +291,6 @@ finally {
         foreach ($path in $originals.Keys) { Write-Text $path $originals[$path] }
         if ($originals.Count -gt 0) { Write-Host "바꾼 파일(버전 번호, RELEASE_NOTES.md)을 원래대로 되돌렸습니다." }
     }
+    Pop-Location
 }
-if (Get-Variable -Name failed -Scope Script -ErrorAction SilentlyContinue) { exit 1 }
+if ($failed) { exit 1 }
